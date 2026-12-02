@@ -62,8 +62,8 @@ function SummarySection({ label, value, help }) {
 export default function ResearchExplanation({ explanation, model, onRetry, chartApi = api, chartPresentation = 'row_number' }) {
   const item = explanation?.models?.[model]
   if (!item) return <div><p role="status">{explanation?.status === 'failed'
-    ? 'Explanation failed.' : 'SHAP explanation pending…'}</p>
-    {explanation?.status === 'failed' && <button type="button" onClick={onRetry}>Retry explanation</button>}</div>
+    ? explanation.error || 'Explanation failed.' : 'SHAP explanation pending…'}</p>
+    {explanation?.status === 'failed' && onRetry && <button type="button" onClick={onRetry}>Retry explanation</button>}</div>
   const top = item.top_positive_contributor
   const topName = top?.status === 'no_positive_contributor'
     ? 'No transaction details meaningfully increased the score.'

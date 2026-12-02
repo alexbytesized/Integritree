@@ -24,14 +24,38 @@ HTTP 410, the browser clears the expired session and analysis reference, creates
 new session, and retries the selected file once automatically. A second 410 remains
 a visible, manually retryable error. Validation, size, queue, and connection errors
 are not automatically retried, avoiding duplicate analyses after uncertain network
-failures. Previously completed temporary analyses cannot survive a backend restart.
+failures. Temporary analyses do not survive a backend restart. Successful uploads from
+the frontend are now archived separately in [History](HISTORY.md) for 30 days,
+including the original CSV. Reopen them through History after a restart.
 
 The trusted model path defaults to `artifacts/paysim_three_stage_20260928_172539`;
 the training-background preparation defaults to `data/prepared/paysim_phase2_20260918`.
 Override them with `INTEGRITREE_RESEARCH_MODEL_DIR` and
-`INTEGRITREE_RESEARCH_PREPARED_DIR`. Frozen selection verification happens once,
-on first analysis. The application applies the saved common threshold (43% for
-the current selection), using `score >= threshold`, without fitting anything.
+`INTEGRITREE_RESEARCH_PREPARED_DIR` in `backend/.env` (process environment values
+take precedence). CSV and receipt analysis share the configured model bundle.
+The model directory may point to a completed training/candidate bundle containing
+`metadata.json`, `rf.joblib`, and `rf_smote.joblib`, or to a finalized three-stage
+selection directory. App inference does not require `stage: validation_selected`;
+candidate metadata remains `baseline_not_final` and is not rewritten.
+
+To switch models, set `INTEGRITREE_RESEARCH_MODEL_DIR` to the desired bundle
+directory, restart the backend, and start a new analysis. Models and SHAP engines
+are cached for the lifetime of the backend process; editing `.env` alone does not
+reload them. Set `INTEGRITREE_RESEARCH_PREPARED_DIR` to the corresponding prepared
+training data for SHAP when switching to a bundle trained on different preparation.
+
+To override the common fraud cutoff for both CSV and receipt analysis, set
+`INTEGRITREE_FRAUD_THRESHOLD=0.47` in `backend/.env` for 47%. Valid values range
+from 0 to 1. Restart the backend and start a new analysis after changing it.
+Omit the setting to use the model bundle's saved cutoff. The override applies
+to predictions, evaluation, SHAP narratives, and exports; saved model files and
+existing History results retain their original values.
+
+Bundle verification happens on first use. Completeness, file fingerprints,
+dependency versions, feature order, and paired-model compatibility are still
+checked. The application uses the bundle's saved preprocessing and common
+threshold (or the configured override) with `score >= threshold`, without fitting anything. The finalized
+selection uses 43%; the leaf-size-50 candidate uses its saved 50% threshold.
 
 ## CSV inputs and capacity
 

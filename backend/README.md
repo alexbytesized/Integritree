@@ -32,7 +32,8 @@ below and restart the backend. Receipt PDFs use ReportLab with Matplotlib's
 embedded DejaVu Sans fonts; they do not require the researcher LibreOffice runtime.
 
 The approved receipt scope now targets selected GCash app workflows across all five PaySim categories,
-with local OCR and temporary application storage. Save development screenshots in
+with local OCR, temporary working sessions, and [30-day History](../docs/HISTORY.md)
+for successful analyses. Save development screenshots in
 `data/raw/receipt_samples/{TRANSFER,CASH_IN,CASH_OUT,PAYMENT,DEBIT,UNSURE}/`;
 this ignored collection is retained separately from temporary application uploads.
 See [receipt decisions and collection instructions](../docs/RECEIPT_WORKFLOW.md).
@@ -45,6 +46,11 @@ PNG/JPEG uploads and individual ZIPs are implemented for Express Send, Pay Onlin
 and confirmed bank-account transfers. Cash categories and merchant QR remain pending.
 
 ## Install on Windows
+
+The app's shared fraud cutoff can be overridden in `backend/.env` with
+`INTEGRITREE_FRAUD_THRESHOLD=0.47` (47%). Values must be between 0 and 1.
+Restart the backend and start a new analysis after changing it. Omit this setting
+to use the model bundle's saved cutoff. Both CSV and receipt analysis use it.
 
 Use Python 3.12. The development environment was verified with Python 3.12.5
 on Windows. Run these PowerShell commands from the `backend` directory:

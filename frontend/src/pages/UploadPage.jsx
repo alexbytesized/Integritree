@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useDropzone } from 'react-dropzone'
 import { Camera, ImageIcon, X, FileImage, Info } from 'lucide-react'
+import { HistoryUploadNotice } from '../components/HistoryNotice'
 import ReturnButton from '../components/ReturnButton'
 import UploadInstructionsModal from '../components/UploadInstructionsModal'
 import './UploadPage.css'
@@ -98,6 +99,7 @@ const UploadPage = () => {
         <h1 className="upload-logo">
           INTEGRI<span className="upload-logo-accent">TREE</span>
         </h1>
+          <HistoryUploadNotice />
         <p className="upload-subtitle">E-Wallet Fraud Detection - Upload File</p>
         <p className="upload-researcher-link">
           For Researchers?{' '}

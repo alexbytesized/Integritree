@@ -105,7 +105,20 @@ def upload(client, headers, content=CSV, name="demo.csv"):
     return identifier, job
 
 
-def test_complete_flow_isolation_and_cleanup(client, bundle, monkeypatch):
+@pytest.mark.parametrize("stage", ["validation_selected", "baseline_not_final"])
+def test_complete_flow_isolation_and_cleanup(client, bundle, monkeypatch, stage):
+    # Exercise the actual service loading path, including candidate acceptance.
+    bundle.metadata["stage"] = stage
+    service = client.app.state.research
+    service.bundle = None
+    loaded_paths = []
+
+    def load(path):
+        loaded_paths.append(path)
+        return bundle
+
+    monkeypatch.setattr("integritree.services.research.load_bundle", load)
+
     def no_fit(*args, **kwargs):
         raise AssertionError("Inference must not fit")
 
@@ -186,6 +199,54 @@ def test_complete_flow_isolation_and_cleanup(client, bundle, monkeypatch):
     folder = client.app.state.research.jobs[identifier]["folder"]
     assert client.delete(path, headers=owner).status_code == 204
     assert not folder.exists()
+    assert loaded_paths == [service.settings.research_model_dir]
+    assert bundle.metadata["stage"] == stage
+
+
+def test_candidate_uses_saved_threshold(client, bundle, monkeypatch):
+    bundle.metadata["stage"] = "baseline_not_final"
+    bundle.config.scoring.threshold = 0.5
+    client.app.state.research.bundle = None
+    monkeypatch.setattr("integritree.services.research.load_bundle", lambda _: bundle)
+    owner = session(client)
+    identifier, job = upload(client, owner)
+    assert job["status"] == "complete"
+    assert job["threshold"] == 0.5
+    detail = client.get(
+        PREFIX + f"/analyses/{identifier}/records/1", headers=owner
+    ).json()
+    assert detail["rf"]["score"] == 0.43
+    assert detail["rf"]["predicted_label"] == 0
+    assert job["evaluation"] == evaluate_pair(
+        [1, 0], [0.43, 0.1], [0.43, 0.7], 0.5, bundle.config.evaluation
+    )
+
+
+@pytest.mark.parametrize("threshold", [0.0, 0.47, 1.0])
+def test_environment_cutoff_applies_to_shared_bundle(
+    client, bundle, monkeypatch, threshold
+):
+    service = client.app.state.research
+    service.settings.fraud_threshold = threshold
+    service.bundle = None
+    monkeypatch.setattr("integritree.services.research.load_bundle", lambda _: bundle)
+    owner = session(client)
+    identifier, job = upload(client, owner)
+    assert job["status"] == "complete"
+    assert job["threshold"] == threshold
+    assert bundle.config.scoring.threshold == 0.43
+    assert service.get_bundle().config.scoring.threshold == threshold
+    assert client.app.state.receipts.bundle_provider() is service.get_bundle()
+    detail = client.get(
+        PREFIX + f"/analyses/{identifier}/records/1", headers=owner
+    ).json()
+    for model in ("rf", "rf_smote"):
+        assert detail[model]["predicted_label"] == int(
+            detail[model]["score"] >= threshold
+        )
+    assert job["evaluation"] == evaluate_pair(
+        [1, 0], [0.43, 0.1], [0.43, 0.7], threshold, bundle.config.evaluation
+    )
 
 
 def test_paper_export_failure_can_retry(client, monkeypatch):
@@ -349,6 +410,24 @@ def test_pagination_search_missing_values(client):
     )
     assert client.get(path + "?search_field=unknown", headers=owner).status_code == 422
     assert client.get(path + "?outcome=tp", headers=owner).status_code == 400
+
+
+def test_session_preflight(client):
+    path = PREFIX + "/sessions/current"
+    expired = client.get(path)
+    assert expired.status_code == 410
+    assert expired.headers["cache-control"] == "no-store"
+    assert (
+        client.get(path, headers={"X-Research-Session": "expired"}).status_code == 410
+    )
+    owner = session(client)
+    response = client.get(path, headers=owner)
+    assert response.status_code == 204
+    assert response.content == b""
+    assert response.headers["cache-control"] == "no-store"
+    assert not client.app.state.research.jobs
+    client.app.state.research.sessions.remove(owner["X-Research-Session"])
+    assert client.get(path, headers=owner).status_code == 410
 
 
 def test_limits_sessions_queue_refresh(client, monkeypatch):

@@ -27,6 +27,8 @@ dist/
 /runtime/receipt_tools/
 /runtime/document_tools/
 /runtime/receipt_sessions/
+/runtime/history/
+/runtime/history_checks/
 /runtime/phase4-model-constraints.txt
 /data/raw/*
 !/data/raw/.gitkeep

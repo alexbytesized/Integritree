@@ -41,6 +41,7 @@ const Navbar = () => {
 
         {/* Nav Links */}
         <div className="navbar-links">
+          <Link to="/history" className="nav-link">History</Link>
           <a
             href="#features-anchor"
             onClick={(e) => handleNavClick(e, 'features-anchor')}

@@ -6,7 +6,7 @@ import SystemResults from "../components/SystemResults"
 import SearchBar from "../components/SearchBar"
 import FilterBar from "../components/FilterBar"
 import TransactionTable from "../components/TransactionTable"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import StatisticCard from "../components/StatisticCard"
 import PercentageDifferenceCard from "../components/PercentageDifference"
 import ConfusionMatrix from "../components/ConfusionMatrix"
@@ -16,6 +16,8 @@ import ResearchAnalysisLoading from "../components/ResearchAnalysisLoading"
 import UploadErrorPage from "../components/UploadErrorPage"
 import ResearchCsvLayoutDetails from "../components/ResearchCsvLayoutDetails"
 import { Link, useSearchParams } from "react-router-dom"
+import HistoryNotice from '../components/HistoryNotice'
+import { archivedResearchApi, downloadHistory } from '../historyApi'
 import { api, analysisKey, downloadAnalysis, metric } from "../researchApi"
 
 const modelOptions = [
@@ -35,6 +37,8 @@ const outcomeOptions = [
 const ResearcherResultsPage = () => {
 
   const [params, setParams] = useSearchParams()
+  const historyId = params.get('history')
+  const request = useMemo(() => historyId ? archivedResearchApi(historyId) : api, [historyId])
   const id = params.get('analysis') || sessionStorage.getItem(analysisKey)
   const searchTerm = params.get('search') || ''
   const model = params.get('model') || 'both'
@@ -47,7 +51,7 @@ const ResearcherResultsPage = () => {
   const clearPending = useRef(false)
   const [activeInfoTopic, setActiveInfoTopic] = useState(null)
   const closeInfo = useCallback(() => setActiveInfoTopic(null), [])
-  const change = (values) => setParams({ analysis: id, search: searchTerm, model, outcome, page: currentPage, ...values }, { replace: true })
+  const change = (values) => setParams({ analysis: id, search: searchTerm, model, outcome, page: currentPage, ...(historyId ? { history: historyId } : {}), ...values }, { replace: true })
   const handleModelChange = (event) => change({ model: event.target.value, outcome: 'all', page: 1 })
   const handleOutcomeChange = (event) => change({ outcome: event.target.value, page: 1 })
   const handleSearchChange = (event) => change({ search: event.target.value, page: 1 })
@@ -58,7 +62,7 @@ const ResearcherResultsPage = () => {
     let timer
     const poll = async () => {
       try {
-        const data = await api(`/analyses/${id}`)
+        const data = await request(`/analyses/${id}`)
         if (!live) return
         setJob(data)
         if (!['complete', 'failed'].includes(data.status)) timer = setTimeout(poll, 1000)
@@ -66,11 +70,11 @@ const ResearcherResultsPage = () => {
     }
     poll()
     return () => { live = false; clearTimeout(timer) }
-  }, [id])
+  }, [id, request])
   const download = async () => {
     setDownloading(true)
     setError('')
-    try { await downloadAnalysis(id) } catch (err) { setError(err.message) }
+    try { await (historyId ? downloadHistory(historyId) : downloadAnalysis(id)) } catch (err) { setError(err.message) }
     finally { setDownloading(false) }
   }
   const clear = async () => {
@@ -79,7 +83,7 @@ const ResearcherResultsPage = () => {
     setClearing(true)
     setError('')
     try {
-      await api(`/analyses/${id}`, { method: 'DELETE' })
+      await request(`/analyses/${id}`, { method: 'DELETE' })
       sessionStorage.removeItem(analysisKey)
       window.location.assign('/researcher-upload')
     } catch (err) { setError(err.message) }
@@ -96,7 +100,7 @@ const ResearcherResultsPage = () => {
       ? job.layout_issues ? <ResearchCsvLayoutDetails issues={job.layout_issues} /> : job.error
       : undefined} issues={job.issues}
     clearLabel="Clear CSV" onClear={clear} busy={clearing} actionError={error} returnTo="/researcher-upload" />
-  if (error && id && job?.status !== 'complete') return <UploadErrorPage message={error} returnTo="/researcher-upload" />
+  if (error && id && job?.status !== 'complete') return <UploadErrorPage message={error} returnTo={historyId ? "/history" : "/researcher-upload"} />
   if (!id || job?.status !== 'complete') return <main className="researcher-results-page">
     <h1>CSV analysis</h1>
     {error && <p role="alert">{error}</p>}
@@ -119,9 +123,10 @@ const ResearcherResultsPage = () => {
   return (
     <div className="researcher-results-wrapper">
       <ReceiptParticles />
-      <ReturnButton to="/researcher-upload" />
+      <ReturnButton to={historyId ? "/history" : "/researcher-upload"} />
       <main className="researcher-results-page">
 
+      <HistoryNotice history={job.history} archived={!!historyId} onRetry={historyId ? null : async () => { const value = await request(`/analyses/${id}/history`, { method: "POST" }); setJob(current => ({ ...current, ...value })) }} />
       <section className="results-overview-section">
         <div className="results-overview-title">
           <div className="section-heading"><h1>Results Overview</h1><img src={stars} alt="" /></div>
@@ -179,7 +184,7 @@ const ResearcherResultsPage = () => {
           <FilterBar label="Prediction outcome" value={outcome} onChange={handleOutcomeChange} options={outcomeOptions} disabled={model === "both"} />
         </div>
 
-        <TransactionTable analysisId={id} returnQuery={params.toString()} searchTerm={searchTerm} model={model} outcome={outcome} currentPage={currentPage} onPageChange={setCurrentPage} />
+        <TransactionTable request={request} historyId={historyId} analysisId={id} returnQuery={params.toString()} searchTerm={searchTerm} model={model} outcome={outcome} currentPage={currentPage} onPageChange={setCurrentPage} />
       </section>
 
       <section className="confusion-matrices-container">
@@ -309,7 +314,7 @@ const ResearcherResultsPage = () => {
       <footer className="results-actions">
         {error && <p role="alert">{error}</p>}
         <button type="button" className="results-action download-button" disabled={downloading} onClick={download}>{downloading ? 'Preparing download...' : 'Download Results'}</button>
-        <Link className="results-action analyze-button" to="/researcher-upload">Clear Results</Link>
+        <Link className="results-action analyze-button" to="/researcher-upload">Start New Analysis</Link>
       </footer>
       {activeInfoTopic && <InfoModal topic={activeInfoTopic} statisticalTest={test} onClose={closeInfo} />}
       </main>

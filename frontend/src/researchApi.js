@@ -1,10 +1,11 @@
+import { ensureHistory } from './historyApi'
 const base = '/api/v1/research'
 const tokenKey = 'integritree-research-session'
 export const analysisKey = 'integritree-research-analysis'
 
 export async function api(path, options = {}) {
   const response = await fetch(path.startsWith('/api/') ? path : base + path, {
-    ...options, headers: { 'X-Research-Session': sessionStorage.getItem(tokenKey) || '', ...options.headers },
+    ...options, cache: 'no-store', headers: { 'X-Research-Session': sessionStorage.getItem(tokenKey) || '', ...options.headers },
   })
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
@@ -22,6 +23,7 @@ export async function api(path, options = {}) {
 }
 
 export async function uploadCsv(file, onProgress) {
+  const historyToken = await ensureHistory()
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!sessionStorage.getItem(tokenKey)) {
       const { token } = await api('/sessions', { method: 'POST' })
@@ -29,7 +31,10 @@ export async function uploadCsv(file, onProgress) {
     }
     const token = sessionStorage.getItem(tokenKey)
     try {
-      return await sendCsv(file, token, onProgress)
+      // An early rejection of a large body can reset the proxy connection before
+      // XHR receives the 410. Renew stale sessions before sending any file bytes.
+      await api('/sessions/current')
+      return await sendCsv(file, token, onProgress, historyToken)
     } catch (error) {
       if (error.status !== 410) throw error
       // A restarted backend rejects the session before accepting the upload.
@@ -44,12 +49,13 @@ export async function uploadCsv(file, onProgress) {
   }
 }
 
-function sendCsv(file, token, onProgress) {
+function sendCsv(file, token, onProgress, historyToken) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${base}/analyses?filename=${encodeURIComponent(file.name)}`)
     xhr.setRequestHeader('Content-Type', 'text/csv')
     xhr.setRequestHeader('X-Research-Session', token)
+    xhr.setRequestHeader('X-History-Token', historyToken)
     xhr.upload.onprogress = (event) => onProgress(event.lengthComputable ? Math.round(event.loaded / event.total * 100) : null)
     xhr.onerror = () => reject(new Error('Upload connection failed. Please retry.'))
     xhr.onload = () => {

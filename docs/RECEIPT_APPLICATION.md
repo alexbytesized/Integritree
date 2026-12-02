@@ -157,7 +157,13 @@ the ZIP, so a cleared, expired, or edited receipt cannot deliver a stale export.
 PDF failure returns a retryable download error instead of a partial ZIP. No PDF
 or ZIP is saved in the session directory. Researcher exports are unchanged.
 
-Private application files live under ignored `backend/runtime/receipt_sessions/`.
+Successful confirmed revisions and original images are saved separately in
+[History](HISTORY.md) for 30 days. Each revision is independently accessible after
+editing or clearing the active receipt, leaving the workflow, or restarting the
+backend. Delete saved entries through History. The temporary-session cleanup
+described below does not remove these archives.
+
+Temporary application files live under ignored `backend/runtime/receipt_sessions/`.
 Return from confirmation to Upload, browser navigation out of the flow, and Clear
 invalidate access immediately. Active upload/OCR/prediction/SHAP writers retain their
 files until they finish; their results cannot be revived. Failed file deletion is

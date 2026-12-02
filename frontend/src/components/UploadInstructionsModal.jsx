@@ -80,7 +80,7 @@ export default function UploadInstructionsModal({ onClose }) {
             <div className="info-modal-section">
               <h3>Review &amp; Confirmation</h3>
               <p>
-                Review and confirm extracted details before prediction. Receipts clear automatically when you leave the receipt flow or close this tab. Refresh preserves your current receipt.
+                Review and confirm extracted details before prediction. Successful analyses and original images are saved in History for 30 days. Each completed edit creates a separate version. Leaving this flow clears the temporary working copy; saved versions remain in History until deleted or expired. Use the same browser profile to return to History.
               </p>
             </div>
           </div>

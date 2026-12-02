@@ -84,7 +84,10 @@ async def upload(
     length = request.headers.get("content-length")
     if length and (not length.isdigit() or int(length) > MAX_BYTES):
         raise ReceiptError("Image exceeds 10 MiB.", 413)
+    history_token = request.headers.get("X-History-Token")
+    owner = request.app.state.history.owner(history_token) if history_token else None
     job = service.reserve(x_session, filename)
+    job["history_owner"] = owner
     digest = hashlib.sha256()
     try:
         with (job["folder"] / "image").open("wb") as stream:
@@ -107,6 +110,16 @@ async def upload(
 @router.get("/{identifier}")
 def status(request: Request, identifier: str, x_session: Session = None):
     return request.app.state.receipts.status(x_session, identifier)
+
+
+@router.post("/{identifier}/history")
+def retry_history(request: Request, identifier: str, x_session: Session = None):
+    service = request.app.state.receipts
+    with service.lock:
+        job = service.owned(x_session, identifier)
+        service.current(x_session, identifier, job["revision"])
+        request.app.state.history.save(job, "receipt")
+        return {"history": job.get("history")}
 
 
 @router.post("/{identifier}/confirm", status_code=202)

@@ -20,6 +20,7 @@ a suggestion.
 - [SHAP explainability: code flow, functions, text, and charts](docs/SHAP_EXPLAINABILITY_GUIDE.md)
 - [Validation protocol](docs/THREE_STAGE_VALIDATION.md)
 - [Current run status and historical protocol revision](docs/VALIDATION_RUN_STATUS.md)
+- [History: retention, storage, access and API](docs/HISTORY.md)
 - [Backend setup and commands](backend/README.md)
 - [Methodology](docs/METHODOLOGY.md)
 - [Agreed mock-up corrections](docs/MOCKUP_EVALUATION_DECISIONS.md)

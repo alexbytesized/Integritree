@@ -13,6 +13,7 @@ import zipfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from copy import copy
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -172,9 +173,41 @@ def safe_csv(value):
     return value
 
 
+def capture_provenance(settings, experiment, bundle):
+    return {
+        "preprocessing": bundle.preprocessor.state.model_dump(),
+        "random_forest": bundle.config.random_forest.model_dump(),
+        "smote": bundle.config.smote.model_dump(),
+        "evaluation_policy": experiment.evaluation.model_dump(),
+        "shap_policy": experiment.shap.model_dump(),
+        "prepared_metadata_sha256": file_sha256(
+            settings.research_prepared_dir / "metadata.json"
+        )
+        if (settings.research_prepared_dir / "metadata.json").exists()
+        else None,
+        "implementation_sha256": {
+            p.name: file_sha256(p)
+            for p in (
+                Path(__file__),
+                Path(__file__).with_name("research_metrics.py"),
+                Path(inference.__file__),
+                Path(feature_module.__file__),
+                Path(preprocessing.__file__),
+            )
+        },
+        "model_package_versions": bundle.metadata.get("package_versions"),
+        "model_metadata_sha256": file_sha256(
+            settings.research_model_dir / "metadata.json"
+        )
+        if (settings.research_model_dir / "metadata.json").exists()
+        else None,
+    }
+
+
 class ResearchService:
     def __init__(self, settings, experiment, bundle=None, explanation_factory=None):
         self.settings, self.experiment = settings, experiment
+        self.history = None
         self.root = (settings.backend_root / "runtime/research_sessions").resolve()
         runtime = (settings.backend_root / "runtime").resolve()
         if not self.root.is_relative_to(runtime) or self.root == runtime:
@@ -188,6 +221,7 @@ class ResearchService:
         self.folder.mkdir()
         self.sessions, self.jobs = set(), {}
         self.lock, self.model_lock = threading.RLock(), threading.Lock()
+        self.explanation_lock = threading.Lock()
         self.slots, self.aux_slots = (
             threading.BoundedSemaphore(2),
             threading.BoundedSemaphore(24),
@@ -230,11 +264,13 @@ class ResearchService:
     def get_bundle(self):
         with self.model_lock:
             if self.bundle is None:
+                # Both completed training bundles and finalized selections are valid
+                # for app inference. The loader verifies integrity and compatibility.
                 bundle = load_bundle(self.settings.research_model_dir)
-                if bundle.metadata.get("stage") != "validation_selected":
-                    raise ValueError(
-                        "Research app requires a frozen selected model bundle"
-                    )
+                if self.settings.fraud_threshold is not None:
+                    bundle = copy(bundle)
+                    bundle.config = bundle.config.model_copy(deep=True)
+                    bundle.config.scoring.threshold = self.settings.fraud_threshold
                 self.bundle = bundle
             return self.bundle
 
@@ -293,7 +329,15 @@ class ResearchService:
             return {
                 k: v
                 for k, v in job.items()
-                if k not in ("owner", "folder", "explanations", "aux_pending")
+                if k
+                not in (
+                    "owner",
+                    "folder",
+                    "explanations",
+                    "aux_pending",
+                    "history_owner",
+                    "provenance",
+                )
             }
 
     def _batch(self, db, job, headers, rows, start):
@@ -372,6 +416,7 @@ class ResearchService:
                 status="processing",
                 threshold=bundle.config.scoring.threshold,
                 model_run_id=bundle.metadata["run_id"],
+                provenance=self.provenance(bundle),
             )
             with connect(job["folder"] / "records.sqlite") as db:
                 db.execute(
@@ -407,9 +452,10 @@ class ResearchService:
                 job["evaluation"] = evaluate_database(
                     db, job["threshold"], self.experiment.evaluation
                 )
-            job.update(
-                status="complete", completed_at=datetime.now(timezone.utc).isoformat()
-            )
+            job["completed_at"] = datetime.now(timezone.utc).isoformat()
+            if self.history:
+                self.history.save(job, "csv")
+            job["status"] = "complete"
         except Exception as exc:
             LOG.exception("Research analysis %s failed", job["id"])
             message = (
@@ -430,8 +476,12 @@ class ResearchService:
             for name in ("records.sqlite", "records.sqlite-journal"):
                 (job["folder"] / name).unlink(missing_ok=True)
         finally:
-            (job["folder"] / "input.csv").unlink(missing_ok=True)
+            if job.get("history", {}).get("status") != "failed":
+                (job["folder"] / "input.csv").unlink(missing_ok=True)
             self.slots.release()
+
+    def provenance(self, bundle):
+        return capture_provenance(self.settings, self.experiment, bundle)
 
     def _record(self, job, row, detail=False):
         number, identity, original, features, label, rs, rp, ss, sp, explanation = row
@@ -450,21 +500,20 @@ class ResearchService:
 
             for item in result["explanation"].get("models", {}).values():
                 item["chart_description"] = chart_description(item)
+            state = preprocessing.PreprocessingState.model_validate(
+                job["provenance"]["preprocessing"]
+            )
             result["original"] = json.loads(original)
             result["input_format"] = job["input_format"]
             result["model_inputs"] = dict(zip(FEATURE_COLUMNS, json.loads(features)))
             if job["input_format"] == "prepared":
                 result["derived"] = prepared_display_features(
-                    result["model_inputs"], self.get_bundle().preprocessor.state
+                    result["model_inputs"], state
                 )
             else:
                 inputs = pd.DataFrame([result["original"]])[SOURCE_COLUMNS]
                 result["derived"] = (
-                    engineer_features(
-                        inputs, self.get_bundle().preprocessor.state.amount_median
-                    )
-                    .iloc[0]
-                    .to_dict()
+                    engineer_features(inputs, state.amount_median).iloc[0].to_dict()
                 )
             result["threshold"] = job["threshold"]
         return result
@@ -480,6 +529,17 @@ class ResearchService:
         search_field="transaction_id",
     ):
         job = self.owned(token, identifier, True)
+        return self.records_for(job, page, search, model, outcome, search_field)
+
+    def records_for(
+        self,
+        job,
+        page=1,
+        search="",
+        model="both",
+        outcome="all",
+        search_field="transaction_id",
+    ):
         if search_field not in ("transaction_id", "row_number"):
             raise ResearchError("Unknown transaction search field.")
         column = (
@@ -536,6 +596,9 @@ class ResearchService:
 
     def record(self, token, identifier, number):
         job = self.owned(token, identifier, True)
+        return self.record_for(job, number)
+
+    def record_for(self, job, number):
         with connect(job["folder"] / "records.sqlite") as db:
             row = db.execute(
                 "SELECT * FROM records WHERE row_number=?", (number,)
@@ -570,6 +633,12 @@ class ResearchService:
             return {"status": "pending"}
 
     def _explain(self, job, number):
+        with self.explanation_lock:
+            self._explain_locked(job, number)
+        if self.history and job.get("history_owner"):
+            self.history.save(job, "csv")
+
+    def _explain_locked(self, job, number):
         try:
             if self.engine is None:
                 if self.explanation_factory:
@@ -637,9 +706,19 @@ class ResearchService:
             )
             with connect(job["folder"] / "records.sqlite") as db:
                 covered = db.execute(
-                    "SELECT count(*) FROM records WHERE explanation IS NOT NULL"
+                    "SELECT count(*) FROM records WHERE json_extract(explanation, '$.status')='computed'"
                 ).fetchone()[0]
-                bundle = self.get_bundle()
+                explained = db.execute(
+                    "SELECT explanation FROM records WHERE json_extract(explanation, '$.status')='computed' LIMIT 1"
+                ).fetchone()
+                explainer_identity = (
+                    json.loads(explained[0])
+                    .get("models", {})
+                    .get("rf", {})
+                    .get("explainer_identity")
+                    if explained
+                    else None
+                )
                 metadata = {
                     "analysis_id": job["id"],
                     "filename": job["filename"],
@@ -656,44 +735,43 @@ class ResearchService:
                     "model_run_id": job["model_run_id"],
                     "threshold": job["threshold"],
                     "evaluation_timestamp": job["completed_at"],
-                    "evaluation_policy": self.experiment.evaluation.model_dump(),
+                    "evaluation_policy": job["provenance"]["evaluation_policy"],
                     "feature_order": FEATURE_COLUMNS,
-                    "preprocessing": bundle.preprocessor.state.model_dump(),
-                    "random_forest": bundle.config.random_forest.model_dump(),
-                    "smote": bundle.config.smote.model_dump(),
-                    "shap_policy": self.experiment.shap.model_dump(),
+                    "preprocessing": job["provenance"]["preprocessing"],
+                    "random_forest": job["provenance"]["random_forest"],
+                    "smote": job["provenance"]["smote"],
+                    "shap_policy": job["provenance"]["shap_policy"],
                     "shap_coverage": {
                         "computed_records": covered,
                         "total_records": job["rows_processed"],
                         "models_per_record": 2,
                     },
-                    "retention": "temporary; downloaded files are the retained copies",
+                    "retention": job.get("history", {}).get("expires_at", "temporary"),
                 }
-                metadata["model_package_versions"] = bundle.metadata.get(
-                    "package_versions"
+                metadata["model_package_versions"] = job["provenance"].get(
+                    "model_package_versions"
                 )
-                metadata["shap_explainer_identity"] = (
-                    getattr(self.engine, "identity", None) if covered else None
+                metadata["shap_explainer_identity"] = explainer_identity or (
+                    getattr(self.engine, "identity", None)
+                    if covered and job.get("owner")
+                    else None
                 )
-                metadata["implementation_sha256"] = {
-                    p.name: file_sha256(p)
-                    for p in (
-                        Path(__file__),
-                        Path(__file__).with_name("research_metrics.py"),
-                        Path(inference.__file__),
-                        Path(feature_module.__file__),
-                        Path(preprocessing.__file__),
-                    )
-                }
-                model_meta = self.settings.research_model_dir / "metadata.json"
-                if model_meta.exists():
-                    metadata["model_metadata_sha256"] = file_sha256(model_meta)
+                metadata["implementation_sha256"] = job["provenance"][
+                    "implementation_sha256"
+                ]
+                metadata["model_metadata_sha256"] = job["provenance"].get(
+                    "model_metadata_sha256"
+                )
                 output = job["folder"] / "results.partial.zip"
                 paper_name = paper_filename(exported_at)
                 csv_name = f"Raw-Results_{exported_at.astimezone(PHILIPPINE_TIME):%Y-%m-%d}.csv"
                 with zipfile.ZipFile(
                     output, "w", compression=zipfile.ZIP_DEFLATED
                 ) as archive:
+                    if job.get("history"):
+                        archive.writestr(
+                            "metadata.json", json.dumps(metadata, indent=2)
+                        )
                     with archive.open(csv_name, "w", force_zip64=True) as binary:
                         with io.TextIOWrapper(
                             binary, encoding="utf-8", newline=""

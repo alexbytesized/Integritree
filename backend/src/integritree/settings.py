@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Self
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +23,9 @@ class Settings(BaseSettings):
     reports_dir: Path = Path("reports")
     uploads_dir: Path = Path("runtime/uploads")
     exports_dir: Path = Path("runtime/exports")
+    history_dir: Path = Path("runtime/history")
     research_model_dir: Path = Path("artifacts/paysim_three_stage_20260928_172539")
+    fraud_threshold: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     research_prepared_dir: Path = Path("data/prepared/paysim_phase2_20260918")
     receipt_ocr_python: Path = Path("runtime/receipt_tools/venv/Scripts/python.exe")
     research_pdf_converter: Path = Path(
@@ -73,6 +75,7 @@ class Settings(BaseSettings):
             "reports_dir",
             "uploads_dir",
             "exports_dir",
+            "history_dir",
             "research_model_dir",
             "research_prepared_dir",
             "receipt_ocr_python",
@@ -82,6 +85,19 @@ class Settings(BaseSettings):
             if not path.is_absolute():
                 path = self.backend_root / path
             setattr(self, field, path.resolve())
+        runtime = (self.backend_root / "runtime").resolve()
+        if self.history_dir == runtime or not self.history_dir.is_relative_to(runtime):
+            raise ValueError(
+                "history_dir must be a dedicated directory inside backend/runtime"
+            )
+        for name in ("research_sessions", "receipt_sessions"):
+            temporary = runtime / name
+            if self.history_dir.is_relative_to(temporary) or temporary.is_relative_to(
+                self.history_dir
+            ):
+                raise ValueError(
+                    "history_dir must not overlap temporary session storage"
+                )
         return self
 
 

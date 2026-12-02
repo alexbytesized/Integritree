@@ -6,9 +6,10 @@ import ReceiptParticles from "../components/ReceiptParticles"
 import TabBar from "../components/TabBar"
 import ModelResultView from "../components/ModelResultView"
 import BothModelsView from "../components/BothModelsView"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
 import { api, analysisKey, label, outcomeName } from "../researchApi"
+import { archivedResearchApi } from '../historyApi'
 import ShapModal from '../components/ShapModal'
 import { MODEL_NAMES, booleanText, weekdayText } from '../researchDisplay'
 import ShapSummary from '../components/ShapSummary'
@@ -31,13 +32,14 @@ const TransactionDetailsPage = () => {
   const { id: number } = useParams()
   const [params] = useSearchParams()
   const analysis = params.get('analysis') || sessionStorage.getItem(analysisKey)
-  return <TransactionRecord key={`${analysis}-${number}`} analysis={analysis} number={number} returnQuery={params.get('return')} />
+  return <TransactionRecord historyId={params.get('history')} key={`${analysis}-${number}`} analysis={analysis} number={number} returnQuery={params.get('return')} />
 }
 
-const TransactionRecord = ({ analysis, number, returnQuery }) => {
+const TransactionRecord = ({ analysis, number, returnQuery, historyId }) => {
+  const request = useMemo(() => historyId ? archivedResearchApi(historyId) : api, [historyId])
   const [activeTab, setActiveTab] = useState('details')
   const [shapModel, setShapModel] = useState(null)
-  const back = `/researcher?${returnQuery || `analysis=${analysis}`}`
+  const back = `/researcher?${returnQuery || `analysis=${analysis}${historyId ? `&history=${historyId}` : ""}`}`
   const [record, setRecord] = useState(null)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -48,21 +50,21 @@ const TransactionRecord = ({ analysis, number, returnQuery }) => {
     let requested = false
     const poll = async () => {
       try {
-        const data = await api(`/analyses/${analysis}/records/${number}`)
+        const data = await request(`/analyses/${analysis}/records/${number}`)
         if (!live) return
         setRecord(data)
         if (!requested && (data.explanation.status === 'not_requested' || (revision > 0 && data.explanation.status === 'failed'))) {
           requested = true
-          await api(`/analyses/${analysis}/records/${number}/explanation`, { method: 'POST' })
+          await request(`/analyses/${analysis}/records/${number}/explanation`, { method: 'POST' })
           if (live) timer = setTimeout(poll, 1200)
         } else if (data.explanation.status === 'pending') timer = setTimeout(poll, 1200)
       } catch (err) { if (live) setError(err.message) }
     }
     poll()
     return () => { live = false; clearTimeout(timer) }
-  }, [analysis, number, revision])
+  }, [analysis, number, revision, request])
 
-  if (!record) return <main className="researcher-results-page"><h1>Transaction details</h1><p role="status">{error || (analysis ? 'Loading...' : 'Session expired. Upload a CSV again.')}</p><Link to="/researcher-upload">Return to upload</Link></main>
+  if (!record) return <main className="researcher-results-page"><h1>Transaction details</h1><p role="status">{error || (analysis ? 'Loading...' : 'Session expired. Upload a CSV again.')}</p><Link to={historyId ? "/history" : "/researcher-upload"}>{historyId ? "Back to History" : "Return to upload"}</Link></main>
   const modelProps = (name) => ({
     prediction: label(record[name].predicted_label), riskScore: record[name].score * 100,
     groundTruth: label(record.actual_label), outcome: outcomeName(record[name].predicted_label, record.actual_label),
@@ -168,7 +170,7 @@ const TransactionRecord = ({ analysis, number, returnQuery }) => {
             />
           )}
 
-          {shapModel && <ShapModal model={shapModel} explanation={record.explanation}
+          {shapModel && <ShapModal chartApi={request} model={shapModel} explanation={record.explanation}
             onRetry={() => setRevision(v => v + 1)} onClose={() => setShapModel(null)} />}
 
         </section>

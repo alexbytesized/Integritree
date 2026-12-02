@@ -49,7 +49,7 @@ const PageJump = ({ currentPage, totalPages, onPageChange }) => {
   )
 }
 
-const TransactionTable = ({ analysisId, returnQuery, searchTerm, model, outcome, currentPage, onPageChange }) => {
+const TransactionTable = ({ request = api, historyId, analysisId, returnQuery, searchTerm, model, outcome, currentPage, onPageChange }) => {
   const navigate = useNavigate()
   const rowsPerPage = 10
   const showSmote = model !== "benchmark"
@@ -63,7 +63,7 @@ const TransactionTable = ({ analysisId, returnQuery, searchTerm, model, outcome,
     const poll = async () => {
       try {
         const query = new URLSearchParams({ search: searchTerm, search_field: 'row_number', model: model === 'rfSmote' ? 'rf_smote' : model === 'benchmark' ? 'rf' : 'both', outcome, page: currentPage })
-        const result = await api(`/analyses/${analysisId}/records?${query}`)
+        const result = await request(`/analyses/${analysisId}/records?${query}`)
         if (!live) return
         setData(result)
         setError('')
@@ -71,7 +71,7 @@ const TransactionTable = ({ analysisId, returnQuery, searchTerm, model, outcome,
           if (!live) break
           if (row.explanation.status === 'not_requested' && !requested.has(row.row_number)) {
             requested.add(row.row_number)
-            try { await api(`/analyses/${analysisId}/records/${row.row_number}/explanation`, { method: 'POST' }) }
+            try { await request(`/analyses/${analysisId}/records/${row.row_number}/explanation`, { method: 'POST' }) }
             catch (err) { requested.delete(row.row_number); if (live) setError(err.message) }
           }
         }
@@ -80,7 +80,7 @@ const TransactionTable = ({ analysisId, returnQuery, searchTerm, model, outcome,
     }
     poll()
     return () => { live = false; clearTimeout(timer) }
-  }, [analysisId, searchTerm, model, outcome, currentPage])
+  }, [analysisId, searchTerm, model, outcome, currentPage, request])
   const feature = (row, model) => {
     const top = row.explanation.models?.[model]?.top_positive_contributor
     return top ? top.feature || 'No positive contributor' : row.explanation.status === 'failed' ? 'Failed - open details to retry' : 'Pending...'
@@ -132,7 +132,7 @@ const TransactionTable = ({ analysisId, returnQuery, searchTerm, model, outcome,
                   </div>
                 </td>
                 <td>
-                  <button type="button" className="viewButton" onClick={() => navigate(`/researcher/transaction/${transaction.number}?analysis=${analysisId}&return=${encodeURIComponent(returnQuery)}`)} aria-label={`View transaction ${transaction.number}`}>View</button>
+                  <button type="button" className="viewButton" onClick={() => navigate(`/researcher/transaction/${transaction.number}?analysis=${analysisId}${historyId ? `&history=${historyId}` : ''}&return=${encodeURIComponent(returnQuery)}`)} aria-label={`View transaction ${transaction.number}`}>View</button>
                 </td>
               </tr>
             ))}

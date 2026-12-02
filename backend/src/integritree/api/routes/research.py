@@ -16,6 +16,12 @@ def session(request: Request):
     return {"token": request.app.state.research.session()}
 
 
+@router.get("/sessions/current", status_code=204)
+def current_session(request: Request, x_session: Session = None):
+    request.app.state.research.check_session(x_session)
+    return Response(status_code=204)
+
+
 @router.get("/template")
 def template():
     return Response(
@@ -41,7 +47,10 @@ async def upload(
     length = request.headers.get("content-length")
     if length and (not length.isdigit() or int(length) > MAX_BYTES):
         raise ResearchError("File exceeds the 500 MiB limit.", 413)
+    history_token = request.headers.get("X-History-Token")
+    owner = request.app.state.history.owner(history_token) if history_token else None
     job = service.reserve(x_session, filename)
+    job["history_owner"] = owner
     digest = hashlib.sha256()
     try:
         with (job["folder"] / "input.csv").open("wb") as stream:
@@ -63,6 +72,22 @@ async def upload(
 @router.get("/analyses/{identifier}")
 def status(request: Request, identifier: str, x_session: Session = None):
     return request.app.state.research.status(x_session, identifier)
+
+
+@router.post("/analyses/{identifier}/history")
+def retry_history(request: Request, identifier: str, x_session: Session = None):
+    service = request.app.state.research
+    with service.lock:
+        job = service.owned(x_session, identifier, True)
+        job["aux_pending"] += 1
+    try:
+        request.app.state.history.save(job, "csv")
+        if job.get("history", {}).get("status") == "saved":
+            (job["folder"] / "input.csv").unlink(missing_ok=True)
+        return {"history": job.get("history")}
+    finally:
+        with service.lock:
+            job["aux_pending"] -= 1
 
 
 @router.get("/analyses/{identifier}/records")

@@ -12,7 +12,7 @@ export default function ReceiptLifecycle({ children }) {
   const [error, setError] = useState(null)
   useEffect(() => {
     const cleanup = event => setError(event.detail)
-    const expired = () => { if (flowRoutes.includes(window.location.pathname)) navigate('/upload', { replace: true }) }
+    const expired = () => { if (flowRoutes.includes(window.location.pathname) && !new URLSearchParams(window.location.search).has('history')) navigate('/upload', { replace: true }) }
     const connect = () => { connectPresence().catch(() => {}) }
     window.addEventListener('receipt-cleanup', cleanup)
     window.addEventListener('receipt-session-expired', expired)

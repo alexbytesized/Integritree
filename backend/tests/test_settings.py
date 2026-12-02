@@ -49,6 +49,21 @@ def test_unknown_dotenv_setting_rejected(tmp_path):
         load_settings(tmp_path)
 
 
+def test_fraud_threshold_from_dotenv_and_environment(tmp_path, monkeypatch):
+    assert load_settings(tmp_path).fraud_threshold is None
+    (tmp_path / ".env").write_text("INTEGRITREE_FRAUD_THRESHOLD=0.47\n")
+    assert load_settings(tmp_path).fraud_threshold == 0.47
+    monkeypatch.setenv("INTEGRITREE_FRAUD_THRESHOLD", "0.6")
+    assert load_settings(tmp_path).fraud_threshold == 0.6
+
+
+@pytest.mark.parametrize("value", ["47", "-0.01", "nan", "inf", "true"])
+def test_invalid_fraud_threshold_rejected(tmp_path, monkeypatch, value):
+    monkeypatch.setenv("INTEGRITREE_FRAUD_THRESHOLD", value)
+    with pytest.raises(ValidationError, match="fraud_threshold"):
+        load_settings(tmp_path)
+
+
 @pytest.mark.parametrize(
     "origin",
     ["*", "http://localhost:5173/path", "file:///tmp", "https://user:pass@host"],

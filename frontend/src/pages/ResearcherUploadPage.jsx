@@ -3,6 +3,7 @@ import { uploadCsv } from '../researchApi'
 import { useNavigate, Link } from 'react-router-dom'
 import { useDropzone } from 'react-dropzone'
 import { Database, Upload, X, FileText, Info } from 'lucide-react'
+import { HistoryUploadNotice } from '../components/HistoryNotice'
 import ReturnButton from '../components/ReturnButton'
 import ResearcherInstructionsModal from '../components/ResearcherInstructionsModal'
 import './UploadPage.css'
@@ -98,6 +99,7 @@ const ResearcherUploadPage = () => {
         <h1 className="upload-logo">
           INTEGRI<span className="upload-logo-accent">TREE</span>
         </h1>
+          <HistoryUploadNotice />
         <p className="upload-subtitle">E-Wallet Fraud Detection - Upload File</p>
         <p className="upload-researcher-link">
           For Users?{' '}

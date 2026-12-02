@@ -1,3 +1,4 @@
+import { ensureHistory } from './historyApi'
 const base = '/api/v1/receipts'
 const tokenKey = 'integritree-receipt-session'
 export const receiptKey = 'integritree-receipt-id'
@@ -94,6 +95,7 @@ async function ensureSession() {
 }
 
 export async function uploadReceipt(file) {
+  const historyToken = await ensureHistory()
   if (clearing) await clearing
   if (cleanupError) throw cleanupError
   const epoch = generation
@@ -101,7 +103,7 @@ export async function uploadReceipt(file) {
   if (epoch !== generation) throw new Error('Upload cancelled because you left the receipt flow.')
   const token = receiptToken()
   const data = await receiptApi(`?filename=${encodeURIComponent(file.name)}`, {
-    method: 'POST', headers: { 'Content-Type': file.type }, body: file,
+    method: 'POST', headers: { 'Content-Type': file.type, 'X-History-Token': historyToken }, body: file,
   })
   if (epoch !== generation || token !== receiptToken()) throw new Error('Receipt was cleared.')
   sessionStorage.setItem(receiptKey, data.id)

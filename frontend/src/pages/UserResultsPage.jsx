@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import stars from '../assets/stars.png'
 import ResearchAnalysisLoading from '../components/ResearchAnalysisLoading'
@@ -13,6 +13,8 @@ import ShapModal from '../components/ShapModal'
 import { MODEL_NAMES, booleanText, weekdayText } from '../researchDisplay'
 import ShapSummary from '../components/ShapSummary'
 import { receiptApi, receiptKey, clearReceipt, downloadReceipt } from '../receiptApi'
+import HistoryNotice from '../components/HistoryNotice'
+import { archivedReceiptApi, downloadHistory } from '../historyApi'
 import { useReceipt, useReceiptImage } from '../useReceipt'
 import { TRANSACTION_TYPES, roleLabel, receiptDate, receiptTime } from '../receiptDisplay'
 import './TransactionDetailsPage.css'
@@ -28,18 +30,19 @@ const Field = ({ label, value, amountHelp = false }) => <div className="td-field
 export default function UserResultsPage() {
   const [params] = useSearchParams()
   const id = params.get('receipt') || sessionStorage.getItem(receiptKey)
-  return <ReceiptResults key={id || 'empty'} id={id} />
+  return <ReceiptResults historyId={params.get('history')} key={id || 'empty'} id={id} />
 }
 
-function ReceiptResults({ id }) {
+function ReceiptResults({ id, historyId }) {
+  const request = useMemo(() => historyId ? archivedReceiptApi(historyId) : receiptApi, [historyId])
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('details')
   const [shapModel, setShapModel] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
-  const { job, error: loadError } = useReceipt(id, refresh)
-  const image = useReceiptImage(id, !!job?.workflow)
+  const { job, error: loadError } = useReceipt(id, refresh, request)
+  const image = useReceiptImage(id, !!job?.workflow, request)
   const record = job?.result
   const action = async fn => { setWorking(true); setError(''); try { await fn() } catch (err) { setError(err.message) } finally { setWorking(false) } }
   const retry = () => action(async () => { await receiptApi(`/${id}/retry`, { method: 'POST' }); setRefresh(v => v + 1) })
@@ -51,7 +54,7 @@ function ReceiptResults({ id }) {
       <h1>Receipt results</h1><p role={loadError || job?.error ? 'alert' : 'status'}>{loadError || job?.error || (job?.busy ? 'Preparing your predictions and explanations...' : 'No confirmed receipt results yet.')}</p>
       {error && <p role="alert">{error}</p>}
       {job?.status === 'failed' && <button disabled={working || job.busy} onClick={retry}>Retry processing</button>}
-      <p><Link to={id ? `/results?receipt=${id}` : '/upload'}>{id ? 'Return to receipt' : 'Upload a receipt'}</Link></p>
+      <p><Link to={historyId ? '/history' : id ? `/results?receipt=${id}` : '/upload'}>{historyId ? 'Back to History' : id ? 'Return to receipt' : 'Upload a receipt'}</Link></p>
     </main>
   </div>
   const modelProps = name => ({ modelName: MODEL_NAMES[name], prediction: record[name].predicted_label === 1 ? 'Fraudulent' : 'Legitimate',
@@ -61,8 +64,9 @@ function ReceiptResults({ id }) {
   const derived = record.derived
   return <div className="researcher-results-wrapper">
     <ReceiptParticles />
-    <ReturnButton to={`/results?receipt=${id}`} />
+    <ReturnButton to={historyId ? "/history" : `/results?receipt=${id}`} />
     <main className="researcher-results-page receipt-results-page">
+      <HistoryNotice history={job.history} archived={!!historyId} onRetry={historyId ? null : async () => { await receiptApi(`/${id}/history`, { method: "POST" }); setRefresh(v => v + 1) }} />
       <section className="results-overview-section">
         <div className="results-overview-title"><div className="section-heading"><h1>Results Overview</h1><img src={stars} alt="" /></div></div>
         {loadError && <p role="alert">{loadError}</p>}
@@ -88,15 +92,15 @@ function ReceiptResults({ id }) {
           {activeTab === 'rfSmote' && <ModelResultView {...modelProps('rf_smote')} showGroundTruth={false} />}
           {activeTab === 'benchmark' && <ModelResultView {...modelProps('rf')} showGroundTruth={false} />}
           {activeTab === 'both' && <BothModelsView rfSmote={modelProps('rf_smote')} benchmark={modelProps('rf')} showGroundTruth={false} />}
-          {shapModel && <ShapModal model={shapModel} explanation={record.explanation} onRetry={retry} onClose={() => setShapModel(null)} chartApi={receiptApi} chartPresentation={null} />}
+          {shapModel && <ShapModal model={shapModel} explanation={record.explanation} onRetry={historyId ? undefined : retry} onClose={() => setShapModel(null)} chartApi={request} chartPresentation={null} />}
         </section>
       <footer className="results-actions receipt-results-actions">
         {error && <p role="alert">{error}</p>}
         <button type="button" className="results-action analyze-button" disabled={working || job.busy}
-          onClick={() => action(() => downloadReceipt(id, job.revision))}>Download Results</button>
-        <Link className="results-action analyze-button" to={`/results?receipt=${id}`}>Edit Details</Link>
+          onClick={() => action(() => historyId ? downloadHistory(historyId) : downloadReceipt(id, job.revision))}>Download Results</button>
+        {!historyId && <Link className="results-action analyze-button" to={`/results?receipt=${id}`}>Edit Details</Link>}
         <button type="button" className="results-action analyze-button" disabled={working || job.busy}
-          onClick={() => action(async () => { await clearReceipt(); navigate('/upload') })}>Clear Results</button>
+          onClick={() => action(async () => { if (!historyId) await clearReceipt(); navigate('/upload') })}>Start New Analysis</button>
       </footer>
     </main>
   </div>

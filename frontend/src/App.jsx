@@ -1,5 +1,6 @@
 import { Routes, Route } from "react-router-dom"
 import ReceiptLifecycle from "./components/ReceiptLifecycle"
+import HistoryPage from "./pages/HistoryPage"
 import LandingPage from "./pages/LandingPage"
 import UploadPage from "./pages/UploadPage"
 import ResearcherUploadPage from "./pages/ResearcherUploadPage"
@@ -12,6 +13,7 @@ const App = () => {
   return (
     <ReceiptLifecycle>
       <Routes>
+        <Route path="/history" element={<HistoryPage />} />
         <Route path="/" element={<LandingPage />} />
         <Route path="/upload" element={<UploadPage />} />
         <Route path="/researcher-upload" element={<ResearcherUploadPage />} />

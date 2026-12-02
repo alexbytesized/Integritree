@@ -17,6 +17,7 @@ from pathlib import Path
 from PIL import Image
 from pydantic import ValidationError
 
+from integritree.services.research import capture_provenance
 from integritree.ml.data import file_sha256
 from integritree.ml.staged_selection import run_lock
 
@@ -52,6 +53,7 @@ class ReceiptService:
         explanation_factory=None,
     ):
         self.settings, self.experiment = settings, experiment
+        self.history = None
         self.bundle_provider, self.extractor = (
             bundle_provider,
             extractor or self._extract,
@@ -252,6 +254,9 @@ class ReceiptService:
                         error="Receipt processing failed. Retry or clear this receipt.",
                     )
         finally:
+            if self.history and not job["cancelled"] and job["status"] == "complete":
+                job["workflow"] = LAYOUT_WORKFLOWS[job["source"].layout_id]
+                self.history.save(job, "receipt")
             self._finish(job)
 
     def _schedule(self, job, function):
@@ -355,6 +360,8 @@ class ReceiptService:
                     "created_at",
                 )
             }
+            if job.get("history"):
+                result["history"] = job["history"]
             if job.get("error_code"):
                 result["error_code"] = job["error_code"]
             if job["source"]:
@@ -406,6 +413,7 @@ class ReceiptService:
                     "Could not retire the previous result. Clear this receipt and try again.",
                     503,
                 ) from None
+            job.pop("history", None)
             job.update(
                 confirmation=confirmation,
                 revision=confirmation.revision,
@@ -424,6 +432,7 @@ class ReceiptService:
 
     def _predict(self, job):
         bundle = self.bundle_provider()
+        job["provenance"] = capture_provenance(self.settings, self.experiment, bundle)
         result = predict_receipt(bundle, job["confirmation"])
         if job["cancelled"]:
             return
@@ -455,6 +464,7 @@ class ReceiptService:
         self._explain(job, result.scaled_features)
         with self.lock:
             if not job["cancelled"]:
+                job["completed_at"] = datetime.now(timezone.utc).isoformat()
                 job["status"] = "complete"
 
     def _explain(self, job, features=None):

@@ -429,15 +429,16 @@ separately. Download results to see evaluation methods, model provenance, and sc
 
 Sender and recipient names, phone numbers, and references are not model predictors.
 Names and references are optional; masked/unavailable names need not be reconstructed.
-The approved policy is local OCR and temporary application storage of images,
-confirmed details, and results until Clear or backend shutdown/restart, with no
-permanent receipt history. Closing the last receipt tab clears it after the 30-second reconnection grace period; refresh preserves it. See RECEIPT_APPLICATION.md for disconnected-browser limits.
+OCR remains local. Successful receipt analyses and original images are saved in
+[History](HISTORY.md) for 30 days, with a separate entry for each completed revision.
+Users can delete saved entries early. Access belongs to the same browser profile;
+clearing browser data loses access. Temporary working copies still clear when
+leaving the flow or after the last connection expires. Refresh preserves the active
+receipt. See RECEIPT_APPLICATION.md for temporary-session lifecycle details.
 Retained development samples are separate from application uploads and cleanup.
-Before release, verify and publish actual storage/access/cleanup behavior. These
-are requirements awaiting implementation, not current deletion/security promises.
-An individual-result ZIP is planned for saving confirmed inputs, paired results,
-explanations, and provenance before cleanup. It excludes the original screenshot
-and evaluation metrics.
+History provides original-file downloads separately from result ZIPs. Receipt ZIPs
+contain the result PDF; archived exports also contain metadata. Receipt results do
+not include evaluation metrics because no ground-truth label is supplied.
 
 ### Suggested entry-point copy
 
