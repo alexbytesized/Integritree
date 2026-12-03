@@ -83,14 +83,26 @@
 }
 
 /* Upload Card */
-.upload-card {
+.upload-flow {
   width: 100%;
   max-width: 950px;
+  position: relative;
+  z-index: 1;
+}
+
+.upload-card {
+  width: 100%;
   background-color: #ddeeff;
   border-radius: 14px;
   overflow: hidden;
-  position: relative;
-  z-index: 1;
+}
+
+.upload-flow > .history-notice {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 16px 0 0;
+  text-align: center;
+  background-color: #ddeeff;
 }
 
 /* Card Header */

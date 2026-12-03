@@ -16,7 +16,6 @@ import ResearchAnalysisLoading from "../components/ResearchAnalysisLoading"
 import UploadErrorPage from "../components/UploadErrorPage"
 import ResearchCsvLayoutDetails from "../components/ResearchCsvLayoutDetails"
 import { Link, useSearchParams } from "react-router-dom"
-import HistoryNotice from '../components/HistoryNotice'
 import { archivedResearchApi, downloadHistory } from '../historyApi'
 import { api, analysisKey, downloadAnalysis, metric } from "../researchApi"
 
@@ -126,7 +125,6 @@ const ResearcherResultsPage = () => {
       <ReturnButton to={historyId ? "/history" : "/researcher-upload"} />
       <main className="researcher-results-page">
 
-      <HistoryNotice history={job.history} archived={!!historyId} onRetry={historyId ? null : async () => { const value = await request(`/analyses/${id}/history`, { method: "POST" }); setJob(current => ({ ...current, ...value })) }} />
       <section className="results-overview-section">
         <div className="results-overview-title">
           <div className="section-heading"><h1>Results Overview</h1><img src={stars} alt="" /></div>
@@ -314,7 +312,6 @@ const ResearcherResultsPage = () => {
       <footer className="results-actions">
         {error && <p role="alert">{error}</p>}
         <button type="button" className="results-action download-button" disabled={downloading} onClick={download}>{downloading ? 'Preparing download...' : 'Download Results'}</button>
-        <Link className="results-action analyze-button" to="/researcher-upload">Start New Analysis</Link>
       </footer>
       {activeInfoTopic && <InfoModal topic={activeInfoTopic} statisticalTest={test} onClose={closeInfo} />}
       </main>

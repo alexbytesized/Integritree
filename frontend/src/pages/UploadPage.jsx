@@ -99,7 +99,6 @@ const UploadPage = () => {
         <h1 className="upload-logo">
           INTEGRI<span className="upload-logo-accent">TREE</span>
         </h1>
-          <HistoryUploadNotice />
         <p className="upload-subtitle">E-Wallet Fraud Detection - Upload File</p>
         <p className="upload-researcher-link">
           For Researchers?{' '}
@@ -116,8 +115,9 @@ const UploadPage = () => {
         )}
       </div>
 
-      {/* Upload Card */}
-      <div className="upload-card">
+      <div className="upload-flow">
+        {/* Upload Card */}
+        <div className="upload-card">
 
         {/* Card Header */}
         <div className="upload-card-header">
@@ -177,6 +177,9 @@ const UploadPage = () => {
 
           {error && <div className="upload-error-msg" role="alert">{error}</div>}
         </div>
+        </div>
+
+        <HistoryUploadNotice />
       </div>
 
       {showInstructions && (

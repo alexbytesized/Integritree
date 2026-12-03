@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import stars from '../assets/stars.png'
 import ResearchAnalysisLoading from '../components/ResearchAnalysisLoading'
 import TransactionAmountTooltip from '../components/TransactionAmountTooltip'
@@ -12,8 +12,7 @@ import BothModelsView from '../components/BothModelsView'
 import ShapModal from '../components/ShapModal'
 import { MODEL_NAMES, booleanText, weekdayText } from '../researchDisplay'
 import ShapSummary from '../components/ShapSummary'
-import { receiptApi, receiptKey, clearReceipt, downloadReceipt } from '../receiptApi'
-import HistoryNotice from '../components/HistoryNotice'
+import { receiptApi, receiptKey, downloadReceipt } from '../receiptApi'
 import { archivedReceiptApi, downloadHistory } from '../historyApi'
 import { useReceipt, useReceiptImage } from '../useReceipt'
 import { TRANSACTION_TYPES, roleLabel, receiptDate, receiptTime } from '../receiptDisplay'
@@ -35,7 +34,6 @@ export default function UserResultsPage() {
 
 function ReceiptResults({ id, historyId }) {
   const request = useMemo(() => historyId ? archivedReceiptApi(historyId) : receiptApi, [historyId])
-  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('details')
   const [shapModel, setShapModel] = useState(null)
   const [refresh, setRefresh] = useState(0)
@@ -66,7 +64,6 @@ function ReceiptResults({ id, historyId }) {
     <ReceiptParticles />
     <ReturnButton to={historyId ? "/history" : `/results?receipt=${id}`} />
     <main className="researcher-results-page receipt-results-page">
-      <HistoryNotice history={job.history} archived={!!historyId} onRetry={historyId ? null : async () => { await receiptApi(`/${id}/history`, { method: "POST" }); setRefresh(v => v + 1) }} />
       <section className="results-overview-section">
         <div className="results-overview-title"><div className="section-heading"><h1>Results Overview</h1><img src={stars} alt="" /></div></div>
         {loadError && <p role="alert">{loadError}</p>}
@@ -96,11 +93,9 @@ function ReceiptResults({ id, historyId }) {
         </section>
       <footer className="results-actions receipt-results-actions">
         {error && <p role="alert">{error}</p>}
-        <button type="button" className="results-action analyze-button" disabled={working || job.busy}
+        <button type="button" className="results-action download-button" disabled={working || job.busy}
           onClick={() => action(() => historyId ? downloadHistory(historyId) : downloadReceipt(id, job.revision))}>Download Results</button>
         {!historyId && <Link className="results-action analyze-button" to={`/results?receipt=${id}`}>Edit Details</Link>}
-        <button type="button" className="results-action analyze-button" disabled={working || job.busy}
-          onClick={() => action(async () => { if (!historyId) await clearReceipt(); navigate('/upload') })}>Start New Analysis</button>
       </footer>
     </main>
   </div>

@@ -316,6 +316,7 @@
   border: 0;
 }
 
+
 /* Match the desktop density shown at 80% browser zoom without changing smaller layouts. */
 @media (min-width: 1200px) {
   .researcher-results-page { zoom: 0.8; }
